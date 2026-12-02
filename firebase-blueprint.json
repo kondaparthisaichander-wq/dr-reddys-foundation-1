@@ -1,0 +1,275 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Explicit administrator membership record for RBAC.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "grantedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedByUid", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile storing role and optional linked trainer and centre IDs.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "trainer"] },
+        "trainerId": { "type": "string", "maxLength": 128 },
+        "trainingCentreId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "trainerId", "trainingCentreId", "createdAt", "updatedAt"]
+    },
+    "TrainingCentre": {
+      "title": "TrainingCentre",
+      "description": "Physical or regional aptitude training centre.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "centreCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "centreCode", "name", "city", "status", "createdAt", "updatedAt"]
+    },
+    "Trainer": {
+      "title": "Trainer",
+      "description": "Aptitude trainer assigned to a training centre.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trainerCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "trainingCentreId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trainingCentreIds": { "type": "array", "description": "List of training centre IDs allocated to this trainer." },
+        "email": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "trainerCode", "name", "trainingCentreId", "email", "status", "createdAt", "updatedAt"]
+    },
+    "Batch": {
+      "title": "Batch",
+      "description": "Training batch assigned to a training centre and trainer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "batchCode": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "trainingCentreId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trainerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trainerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "trainerEmail": { "type": "string", "maxLength": 200 },
+        "startDate": { "type": "string", "maxLength": 10 },
+        "endDate": { "type": "string", "maxLength": 10 },
+        "status": { "type": "string", "enum": ["Active", "Completed", "Archived"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "batchCode",
+        "name",
+        "trainingCentreId",
+        "trainerId",
+        "trainerName",
+        "trainerEmail",
+        "startDate",
+        "endDate",
+        "status",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Topic": {
+      "title": "Topic",
+      "description": "Centralized master aptitude topic in the ordered curriculum.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "topicCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "category": { "type": "string", "maxLength": 80 },
+        "sequenceNumber": { "type": "number" },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "topicCode", "name", "category", "sequenceNumber", "status", "createdAt", "updatedAt"]
+    },
+    "TopicCompletion": {
+      "title": "TopicCompletion",
+      "description": "Unique topic assignment and completion record per topic-batch pair.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "topicId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "batchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trainerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trainerEmail": { "type": "string", "maxLength": 200 },
+        "trainingCentreId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["Not Started", "In Progress", "Completed"] },
+        "completionDate": { "type": "string", "maxLength": 10 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "topicId",
+        "batchId",
+        "trainerId",
+        "trainerEmail",
+        "trainingCentreId",
+        "status",
+        "completionDate",
+        "updatedBy",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GlobalSettings": {
+      "title": "GlobalSettings",
+      "description": "Application-wide configuration managed by administrators.",
+      "type": "object",
+      "properties": {
+        "appTitle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "defaultTrainingCentreId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "allowTrainerBatchCreation": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appTitle", "defaultTrainingCentreId", "allowTrainerBatchCreation", "updatedByUid", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Personal user preferences for trainers and administrators.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "trainerName": { "type": "string", "maxLength": 120 },
+        "defaultTrainingCentreId": { "type": "string", "maxLength": 128 },
+        "defaultDashboardView": { "type": "string", "enum": ["all", "centre", "my_batches"] },
+        "dateFormat": { "type": "string", "enum": ["DD/MM/YYYY", "YYYY-MM-DD", "DD-MMM-YYYY"] },
+        "emailNotifications": { "type": "boolean" },
+        "completionAlerts": { "type": "boolean" },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "trainerName",
+        "defaultTrainingCentreId",
+        "defaultDashboardView",
+        "dateFormat",
+        "emailNotifications",
+        "completionAlerts",
+        "theme",
+        "updatedAt"
+      ]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable audit trail of important training tracker actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actionType": {
+          "type": "string",
+          "enum": [
+            "TOPIC_COMPLETED",
+            "DATE_UPDATED",
+            "STATUS_UPDATED",
+            "BATCH_CREATED",
+            "BATCH_UPDATED",
+            "BATCH_DELETED",
+            "TOPIC_ADDED",
+            "TOPIC_UPDATED",
+            "TRAINER_ADDED",
+            "TRAINER_UPDATED",
+            "CENTRE_ADDED",
+            "CENTRE_UPDATED",
+            "EXCEL_IMPORTED",
+            "RECORD_DELETED"
+          ]
+        },
+        "description": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "trainerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "trainingCentreId": { "type": "string", "maxLength": 128 },
+        "trainingCentreName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "actionType",
+        "description",
+        "trainerName",
+        "trainingCentreId",
+        "trainingCentreName",
+        "actorUid",
+        "actorEmail",
+        "timestamp"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Explicit administrator membership documents for role lookup."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile documents with isolated PII."
+    },
+    "/trainingCentres/{centreId}": {
+      "schema": { "$ref": "#/entities/TrainingCentre" },
+      "description": "Master list of aptitude training centres."
+    },
+    "/trainers/{trainerId}": {
+      "schema": { "$ref": "#/entities/Trainer" },
+      "description": "Registered trainers linked to training centres."
+    },
+    "/batches/{batchId}": {
+      "schema": { "$ref": "#/entities/Batch" },
+      "description": "Training batches associated with centres and trainers."
+    },
+    "/topics/{topicId}": {
+      "schema": { "$ref": "#/entities/Topic" },
+      "description": "Centralized master aptitude topic catalog."
+    },
+    "/topicCompletions/{recordId}": {
+      "schema": { "$ref": "#/entities/TopicCompletion" },
+      "description": "Unique topic-batch completion records keyed by batchId__topicId."
+    },
+    "/appSettings/{docId}": {
+      "schema": { "$ref": "#/entities/GlobalSettings" },
+      "description": "Global application settings document at /appSettings/global."
+    },
+    "/userSettings/{uid}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Per-user personalized dashboard and theme settings."
+    },
+    "/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Append-only audit log of training tracker actions."
+    }
+  }
+}

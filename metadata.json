@@ -1,0 +1,6 @@
+{
+  "name": "Aptitude Topic Tracker",
+  "description": "Centralized aptitude training dashboard to track aptitude topics delivered across batches, trainers, and training centres with Excel integration and role-based access.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

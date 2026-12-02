@@ -1,0 +1,543 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Reusable Hardened Primitives
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function userEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && userEmail() == 'kondaparthisai.chander@nxtwave.co.in';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateOrEmpty(val) {
+      return val is string && (val == '' || (val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // -------------------------------------------------------------------------
+    // Pillar 2: Strict Entity Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedByUid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedByUid', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && isValidId(data.grantedByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'trainerId', 'trainingCentreId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'trainerId', 'trainingCentreId', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['admin', 'trainer']
+        && data.trainerId is string && data.trainerId.size() <= 128
+        && data.trainingCentreId is string && data.trainingCentreId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrainingCentre(data) {
+      return data.keys().hasAll(['id', 'centreCode', 'name', 'city', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'centreCode', 'name', 'city', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.centreCode is string && data.centreCode.size() >= 1 && data.centreCode.size() <= 32
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 100
+        && data.status in ['Active', 'Inactive']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrainer(data) {
+      return data.keys().hasAll(['id', 'trainerCode', 'name', 'trainingCentreId', 'email', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'trainerCode', 'name', 'trainingCentreId', 'trainingCentreIds', 'email', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.trainerCode is string && data.trainerCode.size() >= 1 && data.trainerCode.size() <= 32
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isValidId(data.trainingCentreId)
+        && (!('trainingCentreIds' in data) || (data.trainingCentreIds is list && data.trainingCentreIds.size() <= 100 && (data.trainingCentreIds.size() == 0 || data.trainingCentreIds[0] is string)))
+        && data.email is string && data.email.size() <= 200
+        && data.status in ['Active', 'Inactive']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBatch(data) {
+      return data.keys().hasAll([
+          'id', 'batchCode', 'name', 'trainingCentreId', 'trainerId',
+          'trainerName', 'trainerEmail', 'startDate', 'endDate', 'status',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'batchCode', 'name', 'trainingCentreId', 'trainerId',
+          'trainerName', 'trainerEmail', 'startDate', 'endDate', 'status',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.batchCode is string && data.batchCode.size() >= 1 && data.batchCode.size() <= 48
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isValidId(data.trainingCentreId)
+        && isValidId(data.trainerId)
+        && data.trainerName is string && data.trainerName.size() >= 1 && data.trainerName.size() <= 120
+        && data.trainerEmail is string && data.trainerEmail.size() <= 200
+        && isValidDateOrEmpty(data.startDate)
+        && isValidDateOrEmpty(data.endDate)
+        && data.status in ['Active', 'Completed', 'Archived']
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTopic(data) {
+      return data.keys().hasAll(['id', 'topicCode', 'name', 'category', 'sequenceNumber', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'topicCode', 'name', 'category', 'sequenceNumber', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.topicCode is string && data.topicCode.size() >= 1 && data.topicCode.size() <= 32
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
+        && data.category is string && data.category.size() <= 80
+        && data.sequenceNumber is number && data.sequenceNumber >= 1 && data.sequenceNumber <= 10000
+        && data.status in ['Active', 'Inactive']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTopicCompletion(data) {
+      return data.keys().hasAll([
+          'id', 'topicId', 'batchId', 'trainerId', 'trainerEmail',
+          'trainingCentreId', 'status', 'completionDate', 'updatedBy',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'topicId', 'batchId', 'trainerId', 'trainerEmail',
+          'trainingCentreId', 'status', 'completionDate', 'updatedBy',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.topicId)
+        && isValidId(data.batchId)
+        && isValidId(data.trainerId)
+        && data.trainerEmail is string && data.trainerEmail.size() <= 200
+        && isValidId(data.trainingCentreId)
+        && data.status in ['Not Started', 'In Progress', 'Completed']
+        && isValidDateOrEmpty(data.completionDate)
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 120
+        && isValidId(data.updatedByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGlobalSettings(data) {
+      return data.keys().hasAll(['appTitle', 'defaultTrainingCentreId', 'allowTrainerBatchCreation', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['appTitle', 'defaultTrainingCentreId', 'allowTrainerBatchCreation', 'updatedByUid', 'updatedAt'])
+        && data.appTitle is string && data.appTitle.size() >= 1 && data.appTitle.size() <= 100
+        && isValidId(data.defaultTrainingCentreId)
+        && data.allowTrainerBatchCreation is bool
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSettings(data) {
+      return data.keys().hasAll([
+          'uid', 'trainerName', 'defaultTrainingCentreId', 'defaultDashboardView',
+          'dateFormat', 'emailNotifications', 'completionAlerts', 'theme', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'trainerName', 'defaultTrainingCentreId', 'defaultDashboardView',
+          'dateFormat', 'emailNotifications', 'completionAlerts', 'theme', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.trainerName is string && data.trainerName.size() <= 120
+        && data.defaultTrainingCentreId is string && data.defaultTrainingCentreId.size() <= 128
+        && data.defaultDashboardView in ['all', 'centre', 'my_batches']
+        && data.dateFormat in ['DD/MM/YYYY', 'YYYY-MM-DD', 'DD-MMM-YYYY']
+        && data.emailNotifications is bool
+        && data.completionAlerts is bool
+        && data.theme in ['light', 'dark']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll([
+          'id', 'actionType', 'description', 'trainerName', 'trainingCentreId',
+          'trainingCentreName', 'actorUid', 'actorEmail', 'timestamp'
+        ])
+        && data.keys().hasOnly([
+          'id', 'actionType', 'description', 'trainerName', 'trainingCentreId',
+          'trainingCentreName', 'actorUid', 'actorEmail', 'timestamp'
+        ])
+        && isValidId(data.id)
+        && data.actionType in [
+          'TOPIC_COMPLETED', 'DATE_UPDATED', 'STATUS_UPDATED',
+          'BATCH_CREATED', 'BATCH_UPDATED', 'BATCH_DELETED',
+          'TOPIC_ADDED', 'TOPIC_UPDATED',
+          'TRAINER_ADDED', 'TRAINER_UPDATED',
+          'CENTRE_ADDED', 'CENTRE_UPDATED',
+          'EXCEL_IMPORTED', 'RECORD_DELETED'
+        ]
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 400
+        && data.trainerName is string && data.trainerName.size() >= 1 && data.trainerName.size() <= 120
+        && data.trainingCentreId is string && data.trainingCentreId.size() <= 128
+        && data.trainingCentreName is string && data.trainingCentreName.size() >= 1 && data.trainingCentreName.size() <= 100
+        && isValidId(data.actorUid)
+        && data.actorEmail is string && data.actorEmail.size() <= 200
+        && data.timestamp is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // 1. Admins (Explicit RBAC membership)
+    match /admins/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && incoming().uid == uid
+        && incoming().grantedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    // 2. Users (PII Isolated to Owner or Admin)
+    match /users/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(uid)
+        && isValidUserProfile(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(uid)
+            && incoming().email == userEmail()
+            && incoming().role == 'trainer'
+            && (
+              incoming().trainerId == ''
+              || (
+                isValidId(incoming().trainerId)
+                && exists(/databases/$(database)/documents/trainers/$(incoming().trainerId))
+                && get(/databases/$(database)/documents/trainers/$(incoming().trainerId)).data.email == userEmail()
+              )
+            )
+          )
+        );
+      allow update: if isVerified()
+        && isValidId(uid)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(uid)
+            && incoming().role == existing().role
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'trainerId', 'trainingCentreId', 'updatedAt'])
+            && (
+              incoming().trainerId == existing().trainerId
+              || (
+                isValidId(incoming().trainerId)
+                && exists(/databases/$(database)/documents/trainers/$(incoming().trainerId))
+                && get(/databases/$(database)/documents/trainers/$(incoming().trainerId)).data.email == userEmail()
+              )
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // 3. Training Centres
+    match /trainingCentres/{centreId} {
+      allow get: if isVerified() && isValidId(centreId);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.status in ['Active', 'Inactive']);
+      allow create: if isAdmin()
+        && isValidId(centreId)
+        && isValidTrainingCentre(incoming())
+        && incoming().id == centreId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(centreId)
+        && isValidTrainingCentre(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['centreCode', 'name', 'city', 'status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(centreId);
+    }
+
+    // 4. Trainers (PII email isolated to Admin or matched Trainer)
+    match /trainers/{trainerId} {
+      allow get: if isVerified()
+        && isValidId(trainerId)
+        && (isAdmin() || existing().email == userEmail());
+      allow list: if isVerified()
+        && (isBootstrapAdmin() || existing().email == userEmail() || exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+      allow create: if isAdmin()
+        && isValidId(trainerId)
+        && isValidTrainer(incoming())
+        && incoming().id == trainerId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/trainingCentres/$(incoming().trainingCentreId));
+      allow update: if isAdmin()
+        && isValidId(trainerId)
+        && isValidTrainer(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/trainingCentres/$(incoming().trainingCentreId))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['trainerCode', 'name', 'trainingCentreId', 'trainingCentreIds', 'email', 'status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(trainerId);
+    }
+
+    // 5. Batches
+    match /batches/{batchId} {
+      allow get: if isVerified()
+        && isValidId(batchId)
+        && (isAdmin() || existing().trainerEmail == userEmail());
+      allow list: if isVerified()
+        && (isBootstrapAdmin() || existing().trainerEmail == userEmail() || exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+      allow create: if isVerified()
+        && isValidId(batchId)
+        && isValidBatch(incoming())
+        && incoming().id == batchId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/trainingCentres/$(incoming().trainingCentreId))
+        && exists(/databases/$(database)/documents/trainers/$(incoming().trainerId))
+        && (
+          isAdmin()
+          || (
+            incoming().trainerEmail == userEmail()
+            && get(/databases/$(database)/documents/trainers/$(incoming().trainerId)).data.email == userEmail()
+            && (
+              get(/databases/$(database)/documents/trainers/$(incoming().trainerId)).data.trainingCentreId == incoming().trainingCentreId
+              || (
+                'trainingCentreIds' in get(/databases/$(database)/documents/trainers/$(incoming().trainerId)).data
+                && incoming().trainingCentreId in get(/databases/$(database)/documents/trainers/$(incoming().trainerId)).data.trainingCentreIds
+              )
+            )
+            && get(/databases/$(database)/documents/trainers/$(incoming().trainerId)).data.status == 'Active'
+            && (
+              !exists(/databases/$(database)/documents/appSettings/global)
+              || get(/databases/$(database)/documents/appSettings/global).data.allowTrainerBatchCreation == true
+            )
+          )
+        );
+      allow update: if isVerified()
+        && isValidId(batchId)
+        && isValidBatch(incoming())
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && exists(/databases/$(database)/documents/trainingCentres/$(incoming().trainingCentreId))
+            && exists(/databases/$(database)/documents/trainers/$(incoming().trainerId))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'batchCode', 'name', 'trainingCentreId', 'trainerId', 'trainerName',
+              'trainerEmail', 'startDate', 'endDate', 'status', 'updatedAt'
+            ])
+          )
+          || (
+            existing().trainerEmail == userEmail()
+            && existing().status != 'Archived'
+            && incoming().trainerId == existing().trainerId
+            && incoming().trainerEmail == existing().trainerEmail
+            && incoming().trainingCentreId == existing().trainingCentreId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'startDate', 'endDate', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(batchId);
+    }
+
+    // 6. Master Aptitude Topics
+    match /topics/{topicId} {
+      allow get: if isVerified() && isValidId(topicId);
+      allow list: if isVerified() && (isBootstrapAdmin() || resource.data.status in ['Active', 'Inactive']);
+      allow create: if isAdmin()
+        && isValidId(topicId)
+        && isValidTopic(incoming())
+        && incoming().id == topicId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(topicId)
+        && isValidTopic(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['topicCode', 'name', 'category', 'sequenceNumber', 'status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(topicId);
+    }
+
+    // 7. Topic Assignments & Completion Records (Unique topic-batch key enforced)
+    match /topicCompletions/{recordId} {
+      allow get: if isVerified()
+        && isValidId(recordId)
+        && (isAdmin() || existing().trainerEmail == userEmail());
+      allow list: if isVerified()
+        && (isBootstrapAdmin() || existing().trainerEmail == userEmail() || exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+      allow create: if isVerified()
+        && isValidId(recordId)
+        && isValidTopicCompletion(incoming())
+        && incoming().id == recordId
+        && recordId == (incoming().batchId + '__' + incoming().topicId)
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/batches/$(incoming().batchId))
+        && exists(/databases/$(database)/documents/topics/$(incoming().topicId))
+        && (
+          isAdmin()
+          || (
+            incoming().trainerEmail == userEmail()
+            && getAfter(/databases/$(database)/documents/batches/$(incoming().batchId)).data.trainerEmail == userEmail()
+            && getAfter(/databases/$(database)/documents/batches/$(incoming().batchId)).data.trainingCentreId == incoming().trainingCentreId
+            && getAfter(/databases/$(database)/documents/batches/$(incoming().batchId)).data.trainerId == incoming().trainerId
+            && getAfter(/databases/$(database)/documents/batches/$(incoming().batchId)).data.status != 'Archived'
+          )
+        );
+      allow update: if isVerified()
+        && isValidId(recordId)
+        && isValidTopicCompletion(incoming())
+        && incoming().id == existing().id
+        && incoming().topicId == existing().topicId
+        && incoming().batchId == existing().batchId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'completionDate', 'trainerId', 'trainerEmail',
+              'trainingCentreId', 'updatedBy', 'updatedByUid', 'updatedAt'
+            ])
+          )
+          || (
+            existing().trainerEmail == userEmail()
+            && get(/databases/$(database)/documents/batches/$(existing().batchId)).data.status != 'Archived'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'completionDate', 'updatedBy', 'updatedByUid', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    // 8. Global Application Settings (/appSettings/global)
+    match /appSettings/{docId} {
+      allow get: if isVerified() && docId == 'global';
+      allow list: if false;
+      allow create: if isAdmin()
+        && docId == 'global'
+        && isValidGlobalSettings(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && docId == 'global'
+        && isValidGlobalSettings(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'appTitle', 'defaultTrainingCentreId', 'allowTrainerBatchCreation', 'updatedByUid', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 9. Personal User Settings (/userSettings/{uid})
+    match /userSettings/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidUserSettings(incoming())
+        && incoming().uid == uid
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidUserSettings(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'trainerName', 'defaultTrainingCentreId', 'defaultDashboardView',
+          'dateFormat', 'emailNotifications', 'completionAlerts', 'theme', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // 10. Activity Logs (Append-only audit trail)
+    match /activityLogs/{logId} {
+      allow get: if isVerified()
+        && isValidId(logId)
+        && (isAdmin() || existing().actorUid == request.auth.uid);
+      allow list: if isVerified()
+        && (isBootstrapAdmin() || existing().actorUid == request.auth.uid || exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+      allow create: if isVerified()
+        && isValidId(logId)
+        && isValidActivityLog(incoming())
+        && incoming().id == logId
+        && incoming().actorUid == request.auth.uid
+        && incoming().actorEmail == userEmail()
+        && incoming().timestamp == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+  }
+}
