@@ -276,12 +276,27 @@ function loadLocalStore(): LocalDemoStore {
           ? primary.trainingCentreIds
           : allCentreIds,
     };
+    const normalizedBatches = Array.isArray(parsed.batches)
+      ? parsed.batches.map((b) => ({
+          ...b,
+          trainerId: normalizedTrainer.id,
+          trainerName: normalizedTrainer.name,
+          trainerEmail: normalizedTrainer.email,
+        }))
+      : [];
+    const normalizedCompletions = Array.isArray(parsed.completions)
+      ? parsed.completions.map((c) => ({
+          ...c,
+          trainerId: normalizedTrainer.id,
+          trainerEmail: normalizedTrainer.email,
+        }))
+      : [];
     return {
       centres: resolvedCentres,
       trainers: [normalizedTrainer],
-      batches: Array.isArray(parsed.batches) ? parsed.batches : [],
+      batches: normalizedBatches,
       topics: Array.isArray(parsed.topics) ? parsed.topics : [],
-      completions: Array.isArray(parsed.completions) ? parsed.completions : [],
+      completions: normalizedCompletions,
       activityLogs: Array.isArray(parsed.activityLogs) ? parsed.activityLogs : [],
       globalSettings: parsed.globalSettings ? { ...base.globalSettings, ...parsed.globalSettings } : base.globalSettings,
       userSettings: parsed.userSettings ? { ...base.userSettings, ...parsed.userSettings } : base.userSettings,
@@ -528,6 +543,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
             // Ensure single trainer Sai Chander is allocated across all centres with one email
             const trainersSnap = await getDocs(collection(db, 'trainers'));
+            let primaryTrainerId = DEFAULT_SINGLE_TRAINER.id;
+            let primaryTrainerName = DEFAULT_SINGLE_TRAINER.name;
+            let primaryTrainerEmail = DEFAULT_SINGLE_TRAINER.email;
+
             if (trainersSnap.empty) {
               await setDoc(doc(db, 'trainers', DEFAULT_SINGLE_TRAINER.id), {
                 ...DEFAULT_SINGLE_TRAINER,
@@ -541,14 +560,22 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
                 trainersSnap.docs.find((d) => String(d.data().name ?? '').toLowerCase() === 'sai chander') ??
                 trainersSnap.docs[0];
               const pData = primaryDoc.data();
+              primaryTrainerId = primaryDoc.id;
+              primaryTrainerName = 'Sai Chander';
+              primaryTrainerEmail = String(pData.email || DEFAULT_SINGLE_TRAINER.email).toLowerCase();
+
               const existingIds = Array.isArray(pData.trainingCentreIds)
                 ? pData.trainingCentreIds.map(String)
                 : [];
               const missingCentre = allCentreIds.some((cid) => !existingIds.includes(cid));
               if (missingCentre || String(pData.name ?? '') !== 'Sai Chander') {
+                const existingPrimary = String(pData.trainingCentreId || '');
+                const validPrimaryCentreId = allCentreIds.includes(existingPrimary)
+                  ? existingPrimary
+                  : allCentreIds[0] || 'centre-hyd';
                 await updateDoc(doc(db, 'trainers', primaryDoc.id), {
                   name: 'Sai Chander',
-                  trainingCentreId: String(pData.trainingCentreId || allCentreIds[0] || 'centre-hyd'),
+                  trainingCentreId: validPrimaryCentreId,
                   trainingCentreIds: Array.from(new Set([...existingIds, ...allCentreIds])),
                   updatedAt: serverTimestamp(),
                 });
@@ -559,6 +586,50 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
                   await deleteDoc(doc(db, 'trainers', extraDoc.id));
                 }
               }
+            }
+
+            // Re-link any existing batches & topic completions pointing to older/duplicate trainer IDs
+            const batchesSnap = await getDocs(collection(db, 'batches'));
+            const staleBatches = batchesSnap.docs.filter((d) => {
+              const b = d.data();
+              return (
+                String(b.trainerId ?? '') !== primaryTrainerId ||
+                String(b.trainerName ?? '') !== primaryTrainerName ||
+                String(b.trainerEmail ?? '').toLowerCase() !== primaryTrainerEmail
+              );
+            });
+            for (let i = 0; i < staleBatches.length; i += 400) {
+              const wb = writeBatch(db);
+              for (const bDoc of staleBatches.slice(i, i + 400)) {
+                wb.update(doc(db, 'batches', bDoc.id), {
+                  trainerId: primaryTrainerId,
+                  trainerName: primaryTrainerName,
+                  trainerEmail: primaryTrainerEmail,
+                  updatedAt: serverTimestamp(),
+                });
+              }
+              await wb.commit();
+            }
+
+            const completionsSnap = await getDocs(collection(db, 'topicCompletions'));
+            const staleCompletions = completionsSnap.docs.filter((d) => {
+              const c = d.data();
+              return (
+                String(c.trainerId ?? '') !== primaryTrainerId ||
+                String(c.trainerEmail ?? '').toLowerCase() !== primaryTrainerEmail
+              );
+            });
+            for (let i = 0; i < staleCompletions.length; i += 400) {
+              const wb = writeBatch(db);
+              for (const cDoc of staleCompletions.slice(i, i + 400)) {
+                wb.update(doc(db, 'topicCompletions', cDoc.id), {
+                  trainerId: primaryTrainerId,
+                  trainerEmail: primaryTrainerEmail,
+                  updatedByUid: user.uid,
+                  updatedAt: serverTimestamp(),
+                });
+              }
+              await wb.commit();
             }
 
             const globalRef = doc(db, 'appSettings', 'global');
@@ -1137,13 +1208,35 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         status: input.status,
       };
 
-      // Note: Updating trainer details preserves all historical topicCompletions!
+      // Note: Updating trainer details preserves all historical topicCompletions and syncs trainer metadata!
       if (storageMode === 'local') {
+        const nowIso = new Date().toISOString();
         setTrainers((prev) => {
           const next = prev
-            .map((t) => (t.id === id ? { ...t, ...clean, updatedAt: new Date().toISOString() } : t))
+            .map((t) => (t.id === id ? { ...t, ...clean, updatedAt: nowIso } : t))
             .sort((a, b) => a.name.localeCompare(b.name));
           persistLocal({ trainers: next });
+          return next;
+        });
+        setBatches((prev) => {
+          const next = prev.map((b) => ({
+            ...b,
+            trainerId: id,
+            trainerName: clean.name,
+            trainerEmail: clean.email,
+            updatedAt: nowIso,
+          }));
+          persistLocal({ batches: next });
+          return next;
+        });
+        setCompletions((prev) => {
+          const next = prev.map((c) => ({
+            ...c,
+            trainerId: id,
+            trainerEmail: clean.email,
+            updatedAt: nowIso,
+          }));
+          persistLocal({ completions: next });
           return next;
         });
       } else {
@@ -1152,6 +1245,39 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
             ...clean,
             updatedAt: serverTimestamp(),
           });
+          // Keep existing batches and completions synced with the single trainer's ID, name, and email
+          const staleBatches = batches.filter(
+            (b) => b.trainerId !== id || b.trainerName !== clean.name || b.trainerEmail !== clean.email
+          );
+          for (let i = 0; i < staleBatches.length; i += 400) {
+            const wb = writeBatch(db);
+            for (const b of staleBatches.slice(i, i + 400)) {
+              wb.update(doc(db, 'batches', b.id), {
+                trainerId: id,
+                trainerName: clean.name,
+                trainerEmail: clean.email,
+                updatedAt: serverTimestamp(),
+              });
+            }
+            await wb.commit();
+          }
+          if (firebaseUser) {
+            const staleCompletions = completions.filter(
+              (c) => c.trainerId !== id || c.trainerEmail !== clean.email
+            );
+            for (let i = 0; i < staleCompletions.length; i += 400) {
+              const wb = writeBatch(db);
+              for (const c of staleCompletions.slice(i, i + 400)) {
+                wb.update(doc(db, 'topicCompletions', c.id), {
+                  trainerId: id,
+                  trainerEmail: clean.email,
+                  updatedByUid: firebaseUser.uid,
+                  updatedAt: serverTimestamp(),
+                });
+              }
+              await wb.commit();
+            }
+          }
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `trainers/${id}`);
         }
@@ -1164,7 +1290,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       );
       pushToast('success', 'Trainer Updated', `${clean.name} saved across ${resolvedIds.length} centre(s).`);
     },
-    [isAdmin, storageMode, persistLocal, recordActivity, pushToast]
+    [isAdmin, storageMode, batches, completions, firebaseUser, persistLocal, recordActivity, pushToast]
   );
 
   // ---------------------------------------------------------------------------

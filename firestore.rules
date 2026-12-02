@@ -92,11 +92,12 @@ service cloud.firestore {
 
     function isValidTrainer(data) {
       return data.keys().hasAll(['id', 'trainerCode', 'name', 'trainingCentreId', 'email', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'trainerCode', 'name', 'trainingCentreId', 'email', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'trainerCode', 'name', 'trainingCentreId', 'trainingCentreIds', 'email', 'status', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && data.trainerCode is string && data.trainerCode.size() >= 1 && data.trainerCode.size() <= 32
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
         && isValidId(data.trainingCentreId)
+        && (!('trainingCentreIds' in data) || (data.trainingCentreIds is list && data.trainingCentreIds.size() <= 100 && (data.trainingCentreIds.size() == 0 || data.trainingCentreIds[0] is string)))
         && data.email is string && data.email.size() <= 200
         && data.status in ['Active', 'Inactive']
         && data.createdAt is timestamp
@@ -335,7 +336,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/trainingCentres/$(incoming().trainingCentreId))
-        && incoming().diff(existing()).affectedKeys().hasOnly(['trainerCode', 'name', 'trainingCentreId', 'email', 'status', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['trainerCode', 'name', 'trainingCentreId', 'trainingCentreIds', 'email', 'status', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(trainerId);
     }
 
@@ -360,7 +361,13 @@ service cloud.firestore {
           || (
             incoming().trainerEmail == userEmail()
             && get(/databases/$(database)/documents/trainers/$(incoming().trainerId)).data.email == userEmail()
-            && get(/databases/$(database)/documents/trainers/$(incoming().trainerId)).data.trainingCentreId == incoming().trainingCentreId
+            && (
+              get(/databases/$(database)/documents/trainers/$(incoming().trainerId)).data.trainingCentreId == incoming().trainingCentreId
+              || (
+                'trainingCentreIds' in get(/databases/$(database)/documents/trainers/$(incoming().trainerId)).data
+                && incoming().trainingCentreId in get(/databases/$(database)/documents/trainers/$(incoming().trainerId)).data.trainingCentreIds
+              )
+            )
             && get(/databases/$(database)/documents/trainers/$(incoming().trainerId)).data.status == 'Active'
             && (
               !exists(/databases/$(database)/documents/appSettings/global)

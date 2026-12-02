@@ -198,7 +198,14 @@ export function ManageTrainersPage() {
                 {filteredTrainers.map((trainer) => {
                   const allocatedCentresLabel = getAllocatedCentreNames(trainer);
                   const allocatedCount = trainer.trainingCentreIds?.length || 1;
-                  const tBatches = batches.filter((b) => b.trainerId === trainer.id);
+                  const tBatches = batches.filter((b) => {
+                    if (centreFilter !== 'all' && b.trainingCentreId !== centreFilter) return false;
+                    return (
+                      b.trainerId === trainer.id ||
+                      trainers.length === 1 ||
+                      b.trainerName.trim().toLowerCase() === trainer.name.trim().toLowerCase()
+                    );
+                  });
                   const tBatchIds = new Set(tBatches.map((b) => b.id));
                   const tRecs = completions.filter((r) => tBatchIds.has(r.batchId));
                   const done = tRecs.filter((r) => r.status === 'Completed').length;

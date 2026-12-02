@@ -202,7 +202,12 @@ export function DashboardPage({ onNavigate }: { onNavigate: (section: NavSection
   const trainerSummary = useMemo(() => {
     const relevantTrainers = filteredTrainers.length > 0 ? filteredTrainers : [];
     return relevantTrainers.map((trainer) => {
-      const tBatches = filteredBatches.filter((b) => b.trainerId === trainer.id);
+      const tBatches = filteredBatches.filter(
+        (b) =>
+          b.trainerId === trainer.id ||
+          trainers.length === 1 ||
+          b.trainerName.trim().toLowerCase() === trainer.name.trim().toLowerCase()
+      );
       const tBatchIds = new Set(tBatches.map((b) => b.id));
       const tRecs = filteredCompletions.filter((r) => tBatchIds.has(r.batchId));
       const completed = tRecs.filter((r) => r.status === 'Completed').length;
@@ -226,7 +231,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (section: NavSection
         percentage: calcCompletionPercent(completed, tRecs.length),
       };
     });
-  }, [filteredTrainers, filteredBatches, filteredCompletions, getCentreById]);
+  }, [filteredTrainers, filteredBatches, filteredCompletions, trainers.length, getCentreById]);
 
   const recentActivities = useMemo(() => {
     return activityLogs
