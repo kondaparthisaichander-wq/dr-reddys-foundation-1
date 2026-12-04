@@ -13,6 +13,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useTracker } from '../context/TrackerContext';
+import { BOOTSTRAP_ADMIN_EMAIL } from '../firebase';
 import {
   type DashboardViewOption,
   type DateFormatOption,
@@ -159,7 +160,7 @@ export function SettingsPage() {
   const profilePhotoUrl = firebaseUser?.photoURL ?? null;
   const profileCentreLabel = useMemo(() => {
     if (isAdmin) {
-      return getCentreById(userSettings.defaultTrainingCentreId)?.name || 'All Training Centres';
+      return 'All Training Centres';
     }
     if (linkedTrainer) {
       const ids =
@@ -177,39 +178,53 @@ export function SettingsPage() {
   // Combined directory of workspace accounts for Administrator Settings
   const adminUidSet = useMemo(() => new Set(admins.map((a) => a.uid)), [admins]);
   const mergedDirectory = useMemo(() => {
+    const bootstrapLower = BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
     const byUid = new Map<
       string,
-      { uid: string; displayName: string; email: string; isAdminUser: boolean; isCurrentUser: boolean }
+      {
+        uid: string;
+        displayName: string;
+        email: string;
+        isAdminUser: boolean;
+        isPrimaryAdmin: boolean;
+        isCurrentUser: boolean;
+      }
     >();
 
     for (const u of workspaceUsers) {
+      const isPrimary = u.email.toLowerCase() === bootstrapLower;
       byUid.set(u.uid, {
         uid: u.uid,
         displayName: u.displayName || u.email,
         email: u.email,
-        isAdminUser: u.role === 'admin' || adminUidSet.has(u.uid),
+        isAdminUser: isPrimary || adminUidSet.has(u.uid),
+        isPrimaryAdmin: isPrimary,
         isCurrentUser: u.uid === firebaseUser?.uid,
       });
     }
 
     for (const a of admins) {
       if (!byUid.has(a.uid)) {
+        const isPrimary = a.email.toLowerCase() === bootstrapLower;
         byUid.set(a.uid, {
           uid: a.uid,
           displayName: a.email,
           email: a.email,
           isAdminUser: true,
+          isPrimaryAdmin: isPrimary,
           isCurrentUser: a.uid === firebaseUser?.uid,
         });
       }
     }
 
     if (firebaseUser && !byUid.has(firebaseUser.uid)) {
+      const isPrimary = profileEmail.toLowerCase() === bootstrapLower;
       byUid.set(firebaseUser.uid, {
         uid: firebaseUser.uid,
         displayName: profileDisplayName,
         email: profileEmail,
         isAdminUser: isAdmin,
+        isPrimaryAdmin: isPrimary,
         isCurrentUser: true,
       });
     }
@@ -613,6 +628,10 @@ export function SettingsPage() {
                         <td className="py-2.5 px-4 text-right">
                           {account.isCurrentUser ? (
                             <span className="text-xs text-slate-400">Current Session</span>
+                          ) : account.isPrimaryAdmin ? (
+                            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                              Primary Admin
+                            </span>
                           ) : account.isAdminUser ? (
                             <button
                               type="button"

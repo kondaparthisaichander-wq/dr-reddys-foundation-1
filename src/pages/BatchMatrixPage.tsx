@@ -32,6 +32,7 @@ export function BatchMatrixPage() {
     isAdmin,
     getCentreById,
     upsertCompletion,
+    assignTopicsToBatches,
     pushToast,
   } = useTracker();
 
@@ -48,6 +49,7 @@ export function BatchMatrixPage() {
   const [cellDate, setCellDate] = useState('');
   const [cellError, setCellError] = useState('');
   const [savingCell, setSavingCell] = useState(false);
+  const [syncingBatchId, setSyncingBatchId] = useState<string | null>(null);
 
   const todayIST = getTodayIST();
 
@@ -163,6 +165,22 @@ export function BatchMatrixPage() {
       setCellError(err instanceof Error ? err.message : 'Unable to save cell.');
     } finally {
       setSavingCell(false);
+    }
+  };
+
+  const handleAssignMissingInMatrix = async (batchId: string, missingTopicIds: string[]) => {
+    if (missingTopicIds.length === 0) return;
+    setSyncingBatchId(batchId);
+    try {
+      await assignTopicsToBatches(missingTopicIds, [batchId]);
+    } catch (err) {
+      pushToast(
+        'error',
+        'Topic Assignment Failed',
+        err instanceof Error ? err.message : 'Unable to assign missing topics.'
+      );
+    } finally {
+      setSyncingBatchId(null);
     }
   };
 
@@ -401,10 +419,15 @@ export function BatchMatrixPage() {
                       pending: 0,
                       percentage: 0,
                     };
+                    const missingActiveTopicIds = filteredTopics
+                      .filter((t) => t.status === 'Active' && !completionMap.has(`${batch.id}__${t.id}`))
+                      .map((t) => t.id);
+                    const hasMissingActive = missingActiveTopicIds.length > 0;
+
                     return (
                       <th
                         key={batch.id}
-                        className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-800 border-r border-[#E2E8F0] dark:border-slate-700 py-3 px-3.5 min-w-[190px] align-top"
+                        className="sticky top-0 z-20 bg-slate-50 dark:bg-slate-800 border-r border-[#E2E8F0] dark:border-slate-700 py-3 px-3.5 min-w-[195px] align-top"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="text-sm font-semibold text-[#0F172A] dark:text-slate-100 leading-snug">
@@ -412,9 +435,9 @@ export function BatchMatrixPage() {
                           </div>
                           <span
                             className={`shrink-0 font-mono text-xs font-bold tabular-nums ${
-                              summary.percentage === 100
+                              summary.percentage === 100 && !hasMissingActive
                                 ? 'text-emerald-600 dark:text-emerald-400'
-                                : summary.percentage >= 50
+                                : summary.percentage >= 50 && !hasMissingActive
                                   ? 'text-[#2563EB] dark:text-blue-400'
                                   : 'text-amber-600 dark:text-amber-400'
                             }`}
@@ -431,15 +454,34 @@ export function BatchMatrixPage() {
                         <div className="mt-2 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all ${
-                              summary.percentage === 100
+                              summary.percentage === 100 && !hasMissingActive
                                 ? 'bg-emerald-500'
-                                : summary.percentage >= 50
+                                : summary.percentage >= 50 && !hasMissingActive
                                   ? 'bg-[#2563EB]'
                                   : 'bg-amber-500'
                             }`}
                             style={{ width: `${summary.percentage}%` }}
                           />
                         </div>
+                        {hasMissingActive && (
+                          <div className="mt-1.5 flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400 tabular-nums">
+                              {summary.totalAssigned}/{filteredTopics.length} assigned
+                            </span>
+                            {isAdmin && batch.status === 'Active' && (
+                              <button
+                                type="button"
+                                disabled={syncingBatchId === batch.id}
+                                onClick={() => void handleAssignMissingInMatrix(batch.id, missingActiveTopicIds)}
+                                className="text-[10px] font-semibold text-[#2563EB] dark:text-blue-400 hover:underline disabled:opacity-50 cursor-pointer"
+                              >
+                                {syncingBatchId === batch.id
+                                  ? 'Assigning...'
+                                  : `+ Assign ${missingActiveTopicIds.length}`}
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </th>
                     );
                   })}

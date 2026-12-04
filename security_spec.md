@@ -7,7 +7,7 @@
    - Every `Batch` MUST reference an existing `TrainingCentre` (`trainingCentreId`) and an existing `Trainer` (`trainerId`).
    - Every `TopicCompletion` MUST reference an existing `Batch` (`batchId`) and an existing `Topic` (`topicId`), and its `trainingCentreId`, `trainerId`, and `trainerEmail` MUST match the parent `Batch`.
 3. **Role-Based Access Control (RBAC)**:
-   - Admin status is strictly verified via a verified bootstrapped admin email (`kondaparthisai.chander@nxtwave.co.in` with `email_verified == true`) or membership in `/admins/{uid}`.
+   - Admin status is strictly verified via a verified bootstrapped admin email (`saichander@drreddysfoundation.org` with `email_verified == true`) or membership in `/admins/{uid}`.
    - Users can NEVER self-assign `role: 'admin'` in `/users/{uid}` or create their own `/admins/{uid}` document.
    - Trainers can ONLY read and mutate `batches` and `topicCompletions` where `trainerEmail == request.auth.token.email.lower()`.
    - Trainers cannot modify `topicCompletions` belonging to an `Archived` batch; only Administrators can override archived batch records.

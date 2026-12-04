@@ -555,6 +555,36 @@ export function DashboardPage({
     setSyncingBatchId(batchId);
     try {
       await assignTopicsToBatches(missingTopicIds, [batchId]);
+      if (missingAssignmentsAudit.length <= 1) {
+        setAuditModalOpen(false);
+      }
+    } catch (err) {
+      pushToast(
+        'error',
+        'Topic Assignment Failed',
+        err instanceof Error ? err.message : 'Unable to assign missing topics. Please try again.'
+      );
+    } finally {
+      setSyncingBatchId(null);
+    }
+  };
+
+  const handleSyncAllMissing = async () => {
+    setSyncingBatchId('__all__');
+    try {
+      for (const entry of missingAssignmentsAudit) {
+        await assignTopicsToBatches(
+          entry.missingTopics.map((t) => t.id),
+          [entry.batch.id]
+        );
+      }
+      setAuditModalOpen(false);
+    } catch (err) {
+      pushToast(
+        'error',
+        'Topic Assignment Failed',
+        err instanceof Error ? err.message : 'Unable to assign all missing topics. Please try again.'
+      );
     } finally {
       setSyncingBatchId(null);
     }
@@ -1844,6 +1874,27 @@ export function DashboardPage({
         subtitle="Approve assigning missing active master topics to active batches. Existing historical records are never modified."
         onClose={() => setAuditModalOpen(false)}
         maxWidth="max-w-2xl"
+        footer={
+          <>
+            {missingAssignmentsAudit.length > 1 && (
+              <button
+                type="button"
+                disabled={Boolean(syncingBatchId)}
+                onClick={() => void handleSyncAllMissing()}
+                className="px-4 py-2 text-sm font-medium rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white disabled:opacity-50 cursor-pointer"
+              >
+                {syncingBatchId === '__all__' ? 'Assigning All...' : 'Assign All Missing'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setAuditModalOpen(false)}
+              className="px-4 py-2 text-sm font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              Close
+            </button>
+          </>
+        }
       >
         {missingAssignmentsAudit.length > 0 ? (
           <div className="space-y-4">
@@ -1866,7 +1917,7 @@ export function DashboardPage({
                 </div>
                 <button
                   type="button"
-                  disabled={syncingBatchId === entry.batch.id}
+                  disabled={Boolean(syncingBatchId)}
                   onClick={() =>
                     void handleSyncMissingForBatch(
                       entry.batch.id,

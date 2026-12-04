@@ -55,6 +55,9 @@ import { generateSafeId, getTodayIST, isFutureDateIST } from '../utils/dateUtils
 
 const LOCAL_STORAGE_KEY = 'aptitude_topic_tracker_local_demo_v1';
 const THEME_STORAGE_KEY = 'aptitude_topic_tracker_theme';
+// Cloud Firestore enforces a hard limit of 20 get()/exists()/existsAfter() calls per writeBatch.
+// Keeping chunks to 8 ensures topicCompletions & batches rules stay well below the 20-lookup ceiling.
+const SAFE_RULES_BATCH_SIZE = 8;
 
 interface LocalDemoStore {
   centres: TrainingCentre[];
@@ -591,9 +594,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
                 String(b.trainerEmail ?? '').toLowerCase() !== primaryTrainerEmail
               );
             });
-            for (let i = 0; i < staleBatches.length; i += 400) {
+            for (let i = 0; i < staleBatches.length; i += SAFE_RULES_BATCH_SIZE) {
               const wb = writeBatch(db);
-              for (const bDoc of staleBatches.slice(i, i + 400)) {
+              for (const bDoc of staleBatches.slice(i, i + SAFE_RULES_BATCH_SIZE)) {
                 wb.update(doc(db, 'batches', bDoc.id), {
                   trainerId: primaryTrainerId,
                   trainerName: primaryTrainerName,
@@ -612,9 +615,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
                 String(c.trainerEmail ?? '').toLowerCase() !== primaryTrainerEmail
               );
             });
-            for (let i = 0; i < staleCompletions.length; i += 400) {
+            for (let i = 0; i < staleCompletions.length; i += SAFE_RULES_BATCH_SIZE) {
               const wb = writeBatch(db);
-              for (const cDoc of staleCompletions.slice(i, i + 400)) {
+              for (const cDoc of staleCompletions.slice(i, i + SAFE_RULES_BATCH_SIZE)) {
                 wb.update(doc(db, 'topicCompletions', cDoc.id), {
                   trainerId: primaryTrainerId,
                   trainerEmail: primaryTrainerEmail,
@@ -635,6 +638,33 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
                 updatedByUid: user.uid,
                 updatedAt: serverTimestamp(),
               });
+            }
+
+            // Clean up any stale /users/{uid} records still marked role:'admin' after primary admin migration
+            try {
+              const [usersSnap, adminsSnap] = await Promise.all([
+                getDocs(collection(db, 'users')),
+                getDocs(collection(db, 'admins')),
+              ]);
+              const activeAdminUids = new Set(adminsSnap.docs.map((d) => d.id));
+              const bootstrapLower = BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+              for (const uDoc of usersSnap.docs) {
+                const uData = uDoc.data();
+                const uEmail = String(uData.email ?? '').toLowerCase();
+                if (
+                  uData.role === 'admin' &&
+                  uDoc.id !== user.uid &&
+                  uEmail !== bootstrapLower &&
+                  !activeAdminUids.has(uDoc.id)
+                ) {
+                  await updateDoc(doc(db, 'users', uDoc.id), {
+                    role: 'trainer',
+                    updatedAt: serverTimestamp(),
+                  });
+                }
+              }
+            } catch {
+              // Non-blocking cleanup
             }
           } catch (seedErr) {
             console.error('Initial seed warning:', seedErr);
@@ -1275,9 +1305,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
           const staleBatches = batches.filter(
             (b) => b.trainerId !== id || b.trainerName !== clean.name || b.trainerEmail !== clean.email
           );
-          for (let i = 0; i < staleBatches.length; i += 400) {
+          for (let i = 0; i < staleBatches.length; i += SAFE_RULES_BATCH_SIZE) {
             const wb = writeBatch(db);
-            for (const b of staleBatches.slice(i, i + 400)) {
+            for (const b of staleBatches.slice(i, i + SAFE_RULES_BATCH_SIZE)) {
               wb.update(doc(db, 'batches', b.id), {
                 trainerId: id,
                 trainerName: clean.name,
@@ -1291,9 +1321,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
             const staleCompletions = completions.filter(
               (c) => c.trainerId !== id || c.trainerEmail !== clean.email
             );
-            for (let i = 0; i < staleCompletions.length; i += 400) {
+            for (let i = 0; i < staleCompletions.length; i += SAFE_RULES_BATCH_SIZE) {
               const wb = writeBatch(db);
-              for (const c of staleCompletions.slice(i, i + 400)) {
+              for (const c of staleCompletions.slice(i, i + SAFE_RULES_BATCH_SIZE)) {
                 wb.update(doc(db, 'topicCompletions', c.id), {
                   trainerId: id,
                   trainerEmail: clean.email,
@@ -1364,9 +1394,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
           return next;
         });
       } else {
-        // Chunk in groups of 400 for Firestore batch limit (500)
-        for (let i = 0; i < toCreate.length; i += 400) {
-          const chunk = toCreate.slice(i, i + 400);
+        // Chunk safely under Firestore's 20 security-rule document lookup limit per writeBatch
+        for (let i = 0; i < toCreate.length; i += SAFE_RULES_BATCH_SIZE) {
+          const chunk = toCreate.slice(i, i + SAFE_RULES_BATCH_SIZE);
           const wb = writeBatch(db);
           for (const rec of chunk) {
             wb.set(doc(db, 'topicCompletions', rec.id), {
@@ -1683,8 +1713,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
           handleFirestoreError(err, OperationType.CREATE, `batches/${id}`);
         }
 
-        for (let i = 0; i < initialCompletions.length; i += 400) {
-          const chunk = initialCompletions.slice(i, i + 400);
+        for (let i = 0; i < initialCompletions.length; i += SAFE_RULES_BATCH_SIZE) {
+          const chunk = initialCompletions.slice(i, i + SAFE_RULES_BATCH_SIZE);
           const wb = writeBatch(db);
           for (const rec of chunk) {
             wb.set(doc(db, 'topicCompletions', rec.id), {
@@ -2047,8 +2077,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         setCompletions(next);
         persistLocal({ completions: next });
       } else {
-        for (let i = 0; i < input.topicIds.length; i += 400) {
-          const chunk = input.topicIds.slice(i, i + 400);
+        for (let i = 0; i < input.topicIds.length; i += SAFE_RULES_BATCH_SIZE) {
+          const chunk = input.topicIds.slice(i, i + SAFE_RULES_BATCH_SIZE);
           const wb = writeBatch(db);
           for (const topicId of chunk) {
             const recordId = `${batch.id}__${topicId}`;

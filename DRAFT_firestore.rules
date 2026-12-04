@@ -25,7 +25,7 @@ service cloud.firestore {
     }
 
     function isBootstrapAdmin() {
-      return isVerified() && userEmail() == 'kondaparthisai.chander@nxtwave.co.in';
+      return isVerified() && userEmail() == 'saichander@drreddysfoundation.org';
     }
 
     function isAdmin() {
