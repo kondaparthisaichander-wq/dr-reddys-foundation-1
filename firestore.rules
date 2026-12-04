@@ -185,7 +185,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'trainerName', 'defaultTrainingCentreId', 'defaultDashboardView',
-          'dateFormat', 'emailNotifications', 'completionAlerts', 'theme', 'updatedAt'
+          'dateFormat', 'emailNotifications', 'completionAlerts', 'theme', 'recordsPerPage', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.trainerName is string && data.trainerName.size() <= 120
@@ -195,6 +195,7 @@ service cloud.firestore {
         && data.emailNotifications is bool
         && data.completionAlerts is bool
         && data.theme in ['light', 'dark']
+        && (!('recordsPerPage' in data) || (data.recordsPerPage is number && data.recordsPerPage >= 10 && data.recordsPerPage <= 100))
         && data.updatedAt is timestamp;
     }
 
@@ -517,7 +518,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'trainerName', 'defaultTrainingCentreId', 'defaultDashboardView',
-          'dateFormat', 'emailNotifications', 'completionAlerts', 'theme', 'updatedAt'
+          'dateFormat', 'emailNotifications', 'completionAlerts', 'theme', 'recordsPerPage', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(uid);
     }

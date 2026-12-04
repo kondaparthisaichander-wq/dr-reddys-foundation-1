@@ -32,6 +32,7 @@ import {
 import {
   type ActivityActionType,
   type ActivityLog,
+  type AdminAccount,
   type Batch,
   type BatchStatus,
   type CentreStatus,
@@ -81,8 +82,6 @@ export interface TrackerContextValue {
 
   // Auth actions
   signInWithGoogle: () => Promise<void>;
-  enterLocalDemoMode: (role?: UserRole, trainerId?: string) => void;
-  switchDemoRole: (role: UserRole, trainerId?: string) => void;
   logout: () => Promise<void>;
 
   // Core Collections
@@ -92,8 +91,14 @@ export interface TrackerContextValue {
   topics: Topic[];
   completions: TopicCompletion[];
   activityLogs: ActivityLog[];
+  admins: AdminAccount[];
+  workspaceUsers: UserProfile[];
   globalSettings: GlobalSettings;
   userSettings: UserSettings;
+
+  // Admin Access Management
+  grantAdminRole: (targetUid: string, targetEmail: string) => Promise<void>;
+  revokeAdminRole: (targetUid: string) => Promise<void>;
 
   // Helpers
   getCentreById: (id: string) => TrainingCentre | undefined;
@@ -308,12 +313,9 @@ function loadLocalStore(): LocalDemoStore {
 
 export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
-  const [storageMode, setStorageMode] = useState<'firebase' | 'local'>(isFirebaseConfigured ? 'firebase' : 'local');
+  const [storageMode] = useState<'firebase' | 'local'>('firebase');
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
-  const [demoActive, setDemoActive] = useState(!isFirebaseConfigured);
-  const [demoRole, setDemoRole] = useState<UserRole>('admin');
-  const [demoTrainerId, setDemoTrainerId] = useState<string>('');
   const [loadingData, setLoadingData] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -325,6 +327,8 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   const [topics, setTopics] = useState<Topic[]>([]);
   const [completions, setCompletions] = useState<TopicCompletion[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
+  const [admins, setAdmins] = useState<AdminAccount[]>([]);
+  const [workspaceUsers, setWorkspaceUsers] = useState<UserProfile[]>([]);
 
   const [globalSettings, setGlobalSettings] = useState<GlobalSettings>({
     appTitle: 'Aptitude Topic Tracker',
@@ -345,6 +349,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       emailNotifications: true,
       completionAlerts: true,
       theme: savedTheme,
+      recordsPerPage: 25,
       updatedAt: '',
     };
   });
@@ -400,15 +405,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
   // Firebase Auth listener
   useEffect(() => {
     if (!isFirebaseConfigured) {
-      const local = loadLocalStore();
-      setCentres(local.centres);
-      setTrainers(local.trainers);
-      setBatches(local.batches);
-      setTopics(local.topics);
-      setCompletions(local.completions);
-      setActivityLogs(local.activityLogs);
-      setGlobalSettings(local.globalSettings);
-      setUserSettings(local.userSettings);
+      setAuthError('Authentication service is not configured for this environment.');
       setAuthReady(true);
       return;
     }
@@ -417,15 +414,11 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       setFirebaseUser(user);
       setAuthError(null);
       if (!user) {
-        if (!demoActive) {
-          setUserProfile(null);
-        }
+        setUserProfile(null);
         setAuthReady(true);
         return;
       }
 
-      setStorageMode('firebase');
-      setDemoActive(false);
       setLoadingData(true);
 
       try {
@@ -657,7 +650,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => unsubscribe();
-  }, [demoActive]);
+  }, []);
 
   // Firestore real-time subscriptions when authenticated in Firebase mode
   useEffect(() => {
@@ -885,6 +878,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
               emailNotifications: Boolean(data.emailNotifications ?? true),
               completionAlerts: Boolean(data.completionAlerts ?? true),
               theme: (data.theme as 'light' | 'dark') ?? 'light',
+              recordsPerPage: typeof data.recordsPerPage === 'number' && data.recordsPerPage >= 10 && data.recordsPerPage <= 100
+                ? data.recordsPerPage
+                : 25,
               updatedAt: tsToIso(data.updatedAt),
             });
           } else {
@@ -894,6 +890,7 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
               trainerName: userProfile.displayName,
               defaultTrainingCentreId: userProfile.trainingCentreId || 'centre-hyd',
               defaultDashboardView: userProfile.role === 'trainer' ? 'my_batches' : 'all',
+              recordsPerPage: prev.recordsPerPage ?? 25,
             }));
           }
         },
@@ -901,18 +898,61 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
+    // 9. Admin-only collections: Admins & Workspace Users
+    if (isAdminUser) {
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'admins'),
+          (snap) => {
+            const list: AdminAccount[] = snap.docs.map((d) => {
+              const data = d.data();
+              return {
+                uid: String(data.uid ?? d.id),
+                email: String(data.email ?? ''),
+                grantedByUid: String(data.grantedByUid ?? ''),
+                createdAt: tsToIso(data.createdAt),
+              };
+            });
+            setAdmins(list);
+          },
+          (err) => console.error('Admins list warning:', err)
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          collection(db, 'users'),
+          (snap) => {
+            const list: UserProfile[] = snap.docs.map((d) => {
+              const data = d.data();
+              return {
+                uid: String(data.uid ?? d.id),
+                email: String(data.email ?? ''),
+                displayName: String(data.displayName ?? ''),
+                role: (data.role as UserRole) ?? 'trainer',
+                trainerId: String(data.trainerId ?? ''),
+                trainingCentreId: String(data.trainingCentreId ?? ''),
+                createdAt: tsToIso(data.createdAt),
+                updatedAt: tsToIso(data.updatedAt),
+              };
+            });
+            list.sort((a, b) => a.displayName.localeCompare(b.displayName));
+            setWorkspaceUsers(list);
+          },
+          (err) => console.error('Users list warning:', err)
+        )
+      );
+    } else {
+      setAdmins([]);
+      setWorkspaceUsers([]);
+    }
+
     return () => {
       unsubs.forEach((u) => u());
     };
   }, [storageMode, authReady, firebaseUser, userProfile]);
 
   const linkedTrainer = useMemo(() => {
-    if (storageMode === 'local') {
-      if (demoRole === 'trainer' && demoTrainerId) {
-        return trainers.find((t) => t.id === demoTrainerId) ?? null;
-      }
-      return null;
-    }
     if (!userProfile) return null;
     if (userProfile.trainerId) {
       const byId = trainers.find((t) => t.id === userProfile.trainerId);
@@ -920,25 +960,14 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     }
     const emailLower = userProfile.email.toLowerCase();
     return trainers.find((t) => t.email.toLowerCase() === emailLower) ?? null;
-  }, [storageMode, demoRole, demoTrainerId, userProfile, trainers]);
+  }, [userProfile, trainers]);
 
-  const currentRole: UserRole = storageMode === 'local' ? demoRole : userProfile?.role ?? 'trainer';
+  const currentRole: UserRole = userProfile?.role ?? 'trainer';
   const isAdmin = currentRole === 'admin';
-  const isAuthenticated = storageMode === 'local' ? demoActive : Boolean(firebaseUser && userProfile);
+  const isAuthenticated = Boolean(firebaseUser && userProfile);
 
-  // Scoped datasets for Trainer in Local Demo mode (in Firebase mode, Firestore rules already scope queries!)
-  const visibleBatches = useMemo(() => {
-    if (storageMode === 'firebase' || isAdmin) return batches;
-    if (!linkedTrainer) return [];
-    return batches.filter((b) => b.trainerId === linkedTrainer.id);
-  }, [storageMode, isAdmin, batches, linkedTrainer]);
-
-  const visibleCompletions = useMemo(() => {
-    if (storageMode === 'firebase' || isAdmin) return completions;
-    if (!linkedTrainer) return [];
-    const allowedBatchIds = new Set(visibleBatches.map((b) => b.id));
-    return completions.filter((c) => allowedBatchIds.has(c.batchId));
-  }, [storageMode, isAdmin, completions, linkedTrainer, visibleBatches]);
+  const visibleBatches = batches;
+  const visibleCompletions = completions;
 
   const getCentreById = useCallback((id: string) => centres.find((c) => c.id === id), [centres]);
   const getTrainerById = useCallback((id: string) => trainers.find((t) => t.id === id), [trainers]);
@@ -1004,71 +1033,68 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     try {
       await signInWithPopup(auth, googleProvider);
-      setStorageMode('firebase');
-      setDemoActive(false);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
-      setAuthError(msg);
-      pushToast('error', 'Sign-in Failed', msg);
+      const msg = err instanceof Error ? err.message : 'Unable to sign in with Google.';
+      if (!msg.includes('popup-closed-by-user')) {
+        setAuthError(msg);
+        pushToast('error', 'Sign-in Failed', 'Please try again using your authorized Google account.');
+      }
     }
   }, [pushToast]);
 
-  const enterLocalDemoMode = useCallback((role: UserRole = 'admin', trainerId = '') => {
-    const local = loadLocalStore();
-    setStorageMode('local');
-    setDemoActive(true);
-    setDemoRole(role);
-    setDemoTrainerId(trainerId);
-    setCentres(local.centres);
-    setTrainers(local.trainers);
-    setBatches(local.batches);
-    setTopics(local.topics);
-    setCompletions(local.completions);
-    setActivityLogs(local.activityLogs);
-    setGlobalSettings(local.globalSettings);
-    setUserSettings(local.userSettings);
-    setUserProfile({
-      uid: role === 'admin' ? 'local-admin' : `local-trainer-${trainerId || 'guest'}`,
-      email: role === 'admin' ? 'admin@local.demo' : 'trainer@local.demo',
-      displayName: role === 'admin' ? 'Demo Administrator' : 'Demo Trainer',
-      role,
-      trainerId,
-      trainingCentreId: 'centre-hyd',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    });
-    setAuthReady(true);
-  }, []);
-
-  const switchDemoRole = useCallback(
-    (role: UserRole, trainerId = '') => {
-      if (storageMode !== 'local') return;
-      setDemoRole(role);
-      setDemoTrainerId(trainerId);
-      const matched = trainers.find((t) => t.id === trainerId);
-      setUserProfile({
-        uid: role === 'admin' ? 'local-admin' : `local-trainer-${trainerId || 'guest'}`,
-        email: role === 'admin' ? 'admin@local.demo' : matched?.email || 'trainer@local.demo',
-        displayName: role === 'admin' ? 'Demo Administrator' : matched?.name || 'Demo Trainer',
-        role,
-        trainerId,
-        trainingCentreId: matched?.trainingCentreId || 'centre-hyd',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
-      pushToast('info', 'Role Switched', role === 'admin' ? 'Viewing as Administrator' : `Viewing as Trainer${matched ? `: ${matched.name}` : ''}`);
-    },
-    [storageMode, trainers, pushToast]
-  );
-
   const logout = useCallback(async () => {
-    if (storageMode === 'firebase' && firebaseUser) {
+    if (firebaseUser) {
       await signOut(auth);
     }
-    setDemoActive(false);
     setUserProfile(null);
     setFirebaseUser(null);
-  }, [storageMode, firebaseUser]);
+    setAdmins([]);
+    setWorkspaceUsers([]);
+  }, [firebaseUser]);
+
+  const grantAdminRole = useCallback(
+    async (targetUid: string, targetEmail: string) => {
+      if (!isAdmin || !firebaseUser) throw new Error('Administrator privileges are required.');
+      const cleanEmail = clamp(targetEmail.trim().toLowerCase(), 200);
+      if (!targetUid || !cleanEmail) throw new Error('Valid user account is required.');
+      try {
+        await setDoc(doc(db, 'admins', targetUid), {
+          uid: targetUid,
+          email: cleanEmail,
+          grantedByUid: firebaseUser.uid,
+          createdAt: serverTimestamp(),
+        });
+        await updateDoc(doc(db, 'users', targetUid), {
+          role: 'admin',
+          updatedAt: serverTimestamp(),
+        });
+        pushToast('success', 'Administrator Granted', `${cleanEmail} now has administrator access.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `admins/${targetUid}`);
+      }
+    },
+    [isAdmin, firebaseUser, pushToast]
+  );
+
+  const revokeAdminRole = useCallback(
+    async (targetUid: string) => {
+      if (!isAdmin || !firebaseUser) throw new Error('Administrator privileges are required.');
+      if (targetUid === firebaseUser.uid) {
+        throw new Error('You cannot revoke your own administrator access.');
+      }
+      try {
+        await deleteDoc(doc(db, 'admins', targetUid));
+        await updateDoc(doc(db, 'users', targetUid), {
+          role: 'trainer',
+          updatedAt: serverTimestamp(),
+        });
+        pushToast('success', 'Administrator Revoked', 'Administrator privileges have been removed.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `admins/${targetUid}`);
+      }
+    },
+    [isAdmin, firebaseUser, pushToast]
+  );
 
   // ---------------------------------------------------------------------------
   // CRUD: Training Centres
@@ -2361,21 +2387,24 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
 
   const saveUserSettings = useCallback(
     async (input: Partial<UserSettings>) => {
-      const uid = storageMode === 'local' ? 'local-admin' : (firebaseUser?.uid ?? '');
+      const uid = firebaseUser?.uid ?? '';
+      const resolvedPerPage =
+        typeof input.recordsPerPage === 'number'
+          ? Math.min(100, Math.max(10, Math.round(input.recordsPerPage)))
+          : userSettings.recordsPerPage ?? 25;
       const next: UserSettings = {
         ...userSettings,
         ...input,
-        uid: uid || userSettings.uid || 'local-user',
+        uid: uid || userSettings.uid || 'user',
         trainerName: clamp(input.trainerName ?? userSettings.trainerName, 120),
         defaultTrainingCentreId: clamp(input.defaultTrainingCentreId ?? userSettings.defaultTrainingCentreId, 128),
+        recordsPerPage: resolvedPerPage,
         updatedAt: new Date().toISOString(),
       };
 
       setUserSettings(next);
 
-      if (storageMode === 'local') {
-        persistLocal({ userSettings: next });
-      } else if (uid) {
+      if (uid) {
         try {
           await setDoc(doc(db, 'userSettings', uid), {
             ...next,
@@ -2386,9 +2415,9 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      pushToast('success', 'Preferences Saved', 'Your dashboard preferences have been updated.');
+      pushToast('success', 'Preferences Saved', 'Your workspace preferences have been updated.');
     },
-    [storageMode, firebaseUser, userSettings, persistLocal, pushToast]
+    [firebaseUser, userSettings, pushToast]
   );
 
   const toggleTheme = useCallback(() => {
@@ -2408,8 +2437,6 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     loadingData,
     authError,
     signInWithGoogle,
-    enterLocalDemoMode,
-    switchDemoRole,
     logout,
     centres,
     trainers,
@@ -2417,6 +2444,10 @@ export function TrackerProvider({ children }: { children: React.ReactNode }) {
     topics,
     completions: visibleCompletions,
     activityLogs,
+    admins,
+    workspaceUsers,
+    grantAdminRole,
+    revokeAdminRole,
     globalSettings,
     userSettings,
     getCentreById,

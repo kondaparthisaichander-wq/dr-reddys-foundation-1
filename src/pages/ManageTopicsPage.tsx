@@ -265,11 +265,11 @@ export function ManageTopicsPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-display font-bold text-slate-900 dark:text-slate-100">
-            Manage Master Aptitude Topics
+          <h2 className="text-2xl font-display font-bold text-[#0F172A] dark:text-slate-100 tracking-tight">
+            Manage Topics
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Centralized curriculum list shared across all training centres. Exact topic names and sequence are preserved.
+            Centralized aptitude curriculum shared across all training centres. Exact topic names and sequence are preserved.
           </p>
         </div>
 
@@ -278,7 +278,7 @@ export function ManageTopicsPage() {
             <button
               type="button"
               onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-medium shadow-xs whitespace-nowrap cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Add Topic
@@ -286,15 +286,15 @@ export function ManageTopicsPage() {
             <button
               type="button"
               onClick={() => setPasteModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium whitespace-nowrap cursor-pointer"
             >
-              <ClipboardList className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+              <ClipboardList className="w-4 h-4 text-[#0D9488] dark:text-teal-400" />
               Paste List
             </button>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium whitespace-nowrap cursor-pointer"
             >
               <Upload className="w-4 h-4" />
               Import Excel
@@ -310,7 +310,7 @@ export function ManageTopicsPage() {
               <button
                 type="button"
                 onClick={openAssignModal}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium whitespace-nowrap cursor-pointer"
               >
                 <Link2 className="w-4 h-4" />
                 Assign to Batches
@@ -322,11 +322,11 @@ export function ManageTopicsPage() {
 
       {/* Explicit Placeholder Banner until user provides exact Excel list */}
       {topics.length === 0 && (
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
+        <section className="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
           <p className="font-mono text-xs text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 rounded-lg px-3.5 py-2.5 inline-block mb-3">
             {TOPICS_PLACEHOLDER_TOKEN}
           </p>
-          <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100 mb-1">
+          <h3 className="text-base font-semibold text-[#0F172A] dark:text-slate-100 mb-1">
             Awaiting Your Official Aptitude Syllabus
           </h3>
           <p className="text-sm text-slate-600 dark:text-slate-400 mb-4 max-w-2xl leading-relaxed">
@@ -338,14 +338,14 @@ export function ManageTopicsPage() {
                 <button
                   type="button"
                   onClick={() => setPasteModalOpen(true)}
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-medium cursor-pointer"
                 >
                   Paste Topics from Excel
                 </button>
                 <button
                   type="button"
                   onClick={downloadTopicListTemplate}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
                   Download Topic Template (.xlsx)
@@ -358,7 +358,7 @@ export function ManageTopicsPage() {
 
       {/* Search & Filter */}
       {topics.length > 0 && (
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row gap-3">
+        <section className="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -366,13 +366,13 @@ export function ManageTopicsPage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search topic ID, name, or category..."
-              className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+              className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
             />
           </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | TopicStatus)}
-            className="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+            className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
           >
             <option value="all">All Statuses</option>
             <option value="Active">Active</option>
@@ -383,11 +383,11 @@ export function ManageTopicsPage() {
 
       {/* Topics Table */}
       {topics.length > 0 && (
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+        <section className="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
           {filteredTopics.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
-                <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <thead className="bg-slate-50 dark:bg-slate-800/95 border-b border-[#E2E8F0] dark:border-slate-700 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   <tr>
                     <th className="py-3 px-4 w-20 text-right">Seq #</th>
                     <th className="py-3 px-4 whitespace-nowrap">Topic ID</th>

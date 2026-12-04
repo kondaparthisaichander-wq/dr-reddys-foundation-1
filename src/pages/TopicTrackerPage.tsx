@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Edit2,
   Layers,
@@ -12,12 +14,20 @@ import {
   X,
 } from 'lucide-react';
 import { useTracker } from '../context/TrackerContext';
-import type { BatchStatus, CompletionStatus, TopicCompletion } from '../types';
-import { formatDisplayDate, getTodayIST, isFutureDateIST } from '../utils/dateUtils';
+import { type BatchStatus, type CompletionStatus, type TopicCompletion, trainerCoversCentre } from '../types';
+import { calcCompletionPercent, formatDisplayDate, getTodayIST, isFutureDateIST } from '../utils/dateUtils';
 import { exportRowsToCSV, exportRowsToExcel, type ExportRow } from '../utils/exportUtils';
 import { CompletionStatusLabel, ConfirmModal, EmptyState, Modal } from '../components/UI';
 
-export function TopicTrackerPage() {
+interface TopicTrackerPageProps {
+  initialBatchId?: string | null;
+  onConsumeInitialBatch?: () => void;
+}
+
+export function TopicTrackerPage({
+  initialBatchId,
+  onConsumeInitialBatch,
+}: TopicTrackerPageProps = {}) {
   const {
     centres,
     trainers,
@@ -44,6 +54,33 @@ export function TopicTrackerPage() {
   const [batchStatusFilter, setBatchStatusFilter] = useState<'all' | BatchStatus>('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+
+  // Pagination state
+  const [pageSize, setPageSize] = useState<number>(userSettings.recordsPerPage ?? 25);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+
+  // Sync default recordsPerPage preference when loaded
+  useEffect(() => {
+    if (userSettings.recordsPerPage) {
+      setPageSize(userSettings.recordsPerPage);
+    }
+  }, [userSettings.recordsPerPage]);
+
+  // Apply deep-link batch filter when navigated from Dashboard
+  useEffect(() => {
+    if (initialBatchId) {
+      setSearchQuery('');
+      setCentreFilter('all');
+      setTrainerFilter('all');
+      setStatusFilter('all');
+      setBatchStatusFilter('all');
+      setDateFrom('');
+      setDateTo('');
+      setBatchFilter(initialBatchId);
+      setCurrentPage(1);
+      onConsumeInitialBatch?.();
+    }
+  }, [initialBatchId, onConsumeInitialBatch]);
 
   // Inline row editing
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -84,6 +121,7 @@ export function TopicTrackerPage() {
     setBatchStatusFilter('all');
     setDateFrom('');
     setDateTo('');
+    setCurrentPage(1);
   };
 
   const hasFilters =
@@ -152,6 +190,44 @@ export function TopicTrackerPage() {
     searchQuery,
   ]);
 
+  // Reset pagination when filter result count changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    searchQuery,
+    centreFilter,
+    trainerFilter,
+    batchFilter,
+    statusFilter,
+    batchStatusFilter,
+    dateFrom,
+    dateTo,
+    pageSize,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(enrichedRows.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const paginatedRows = useMemo(
+    () => enrichedRows.slice(startIdx, startIdx + pageSize),
+    [enrichedRows, startIdx, pageSize]
+  );
+
+  // Quick live summary counts for the filtered view
+  const filteredSummary = useMemo(() => {
+    const total = enrichedRows.length;
+    const completed = enrichedRows.filter((r) => r.rec.status === 'Completed').length;
+    const inProgress = enrichedRows.filter((r) => r.rec.status === 'In Progress').length;
+    const notStarted = enrichedRows.filter((r) => r.rec.status === 'Not Started').length;
+    return {
+      total,
+      completed,
+      inProgress,
+      notStarted,
+      percentage: calcCompletionPercent(completed, total),
+    };
+  }, [enrichedRows]);
+
   const selectedFormBatch = useMemo(() => getBatchById(formBatchId), [getBatchById, formBatchId]);
   const selectedFormCentre = selectedFormBatch ? getCentreById(selectedFormBatch.trainingCentreId) : undefined;
 
@@ -164,7 +240,11 @@ export function TopicTrackerPage() {
   }, [formBatchId, completions, topics]);
 
   const openAddModal = () => {
-    const defaultBatch = batches.find((b) => b.status === 'Active') ?? batches[0];
+    const presetBatch =
+      batchFilter !== 'all'
+        ? batches.find((b) => b.id === batchFilter && (isAdmin || b.status !== 'Archived'))
+        : undefined;
+    const defaultBatch = presetBatch ?? batches.find((b) => b.status === 'Active') ?? batches[0];
     setFormBatchId(defaultBatch?.id ?? '');
     setFormTopicId('');
     setFormStatus('Completed');
@@ -266,7 +346,11 @@ export function TopicTrackerPage() {
 
   // Bulk Update handlers
   const openBulkModal = () => {
-    const defaultBatch = batches.find((b) => b.status === 'Active') ?? batches[0];
+    const presetBatch =
+      batchFilter !== 'all'
+        ? batches.find((b) => b.id === batchFilter && (isAdmin || b.status !== 'Archived'))
+        : undefined;
+    const defaultBatch = presetBatch ?? batches.find((b) => b.status === 'Active') ?? batches[0];
     setBulkBatchId(defaultBatch?.id ?? '');
     setBulkSelectedTopics([]);
     setBulkStatus('Completed');
@@ -351,13 +435,49 @@ export function TopicTrackerPage() {
       'Completion Status': item.rec.status,
     }));
 
+  const activeFilterSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (centreFilter !== 'all') parts.push(`Centre: ${getCentreById(centreFilter)?.name ?? ''}`);
+    if (trainerFilter !== 'all') {
+      const tr = trainers.find((t) => t.id === trainerFilter);
+      if (tr) parts.push(`Trainer: ${tr.name}`);
+    }
+    if (batchFilter !== 'all') {
+      const bt = getBatchById(batchFilter);
+      if (bt) parts.push(`Batch: ${bt.name}`);
+    }
+    if (statusFilter !== 'all') parts.push(`Status: ${statusFilter}`);
+    if (batchStatusFilter !== 'all') parts.push(`Batch Status: ${batchStatusFilter}`);
+    if (dateFrom || dateTo) parts.push(`Dates: ${dateFrom || 'Start'} to ${dateTo || 'Today'}`);
+    if (searchQuery.trim()) parts.push(`Search: "${searchQuery.trim()}"`);
+    return parts.length > 0 ? parts.join(' | ') : 'All Records (No Filters Applied)';
+  }, [
+    centreFilter,
+    trainerFilter,
+    batchFilter,
+    statusFilter,
+    batchStatusFilter,
+    dateFrom,
+    dateTo,
+    searchQuery,
+    getCentreById,
+    getBatchById,
+    trainers,
+  ]);
+
   const handleExportExcel = () => {
     const rows = buildExportRows();
     if (rows.length === 0) {
       pushToast('info', 'Nothing to Export', 'No matching topic completion records found.');
       return;
     }
-    exportRowsToExcel(rows, `Aptitude_Topic_Tracker_${todayIST}.xlsx`);
+    exportRowsToExcel(rows, `Aptitude_Topic_Tracker_${todayIST}.xlsx`, 'Topic Tracker', {
+      reportTitle: 'Aptitude Topic Tracker Export',
+      centreScope: centreFilter === 'all' ? 'All Training Centres' : (getCentreById(centreFilter)?.name ?? 'All'),
+      appliedFilters: activeFilterSummary,
+      generatedDate: formatDisplayDate(todayIST, userSettings.dateFormat),
+      summary: filteredSummary,
+    });
   };
 
   const handleExportCSV = () => {
@@ -369,16 +489,18 @@ export function TopicTrackerPage() {
     exportRowsToCSV(rows, `Aptitude_Topic_Tracker_${todayIST}.csv`);
   };
 
+  const activeBatchObject = batchFilter !== 'all' ? getBatchById(batchFilter) : undefined;
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-display font-bold text-slate-900 dark:text-slate-100">
+          <h2 className="text-2xl font-display font-bold text-[#0F172A] dark:text-slate-100 tracking-tight">
             Aptitude Topic Tracker
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Track individual topic completion status and IST dates across all batches without duplicates.
+            Track and update individual topic completion status and IST dates across all batches.
           </p>
         </div>
 
@@ -387,24 +509,24 @@ export function TopicTrackerPage() {
             type="button"
             onClick={openAddModal}
             disabled={batches.length === 0 || topics.length === 0}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-medium shadow-xs transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            Add Completion Record
+            Update Topic Progress
           </button>
           <button
             type="button"
             onClick={openBulkModal}
             disabled={batches.length === 0 || topics.length === 0}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium transition-colors whitespace-nowrap disabled:opacity-50 cursor-pointer"
           >
-            <CheckSquare className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+            <CheckSquare className="w-4 h-4 text-[#0D9488] dark:text-teal-400" />
             Bulk Update
           </button>
           <button
             type="button"
             onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium transition-colors whitespace-nowrap cursor-pointer"
           >
             <Download className="w-4 h-4" />
             Excel
@@ -412,7 +534,7 @@ export function TopicTrackerPage() {
           <button
             type="button"
             onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium transition-colors whitespace-nowrap cursor-pointer"
           >
             <Download className="w-4 h-4" />
             CSV
@@ -421,7 +543,7 @@ export function TopicTrackerPage() {
       </div>
 
       {/* Search & Filter Panel */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3">
+      <section className="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)] space-y-3">
         <div className="flex flex-col md:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -430,22 +552,22 @@ export function TopicTrackerPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search topic name, batch name, batch ID, trainer, or centre..."
-              className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+              className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
             />
           </div>
           {hasFilters && (
             <button
               type="button"
               onClick={clearFilters}
-              className="inline-flex items-center justify-center gap-1.5 px-3 h-9 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 h-9 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Clear Filters
+              Reset Filters
             </button>
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
           <select
             aria-label="Filter by training centre"
             value={centreFilter}
@@ -453,7 +575,7 @@ export function TopicTrackerPage() {
               setCentreFilter(e.target.value);
               setBatchFilter('all');
             }}
-            className="h-9 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
+            className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
           >
             <option value="all">All Centres</option>
             {centres.map((c) => (
@@ -465,19 +587,21 @@ export function TopicTrackerPage() {
             aria-label="Filter by trainer"
             value={trainerFilter}
             onChange={(e) => setTrainerFilter(e.target.value)}
-            className="h-9 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
+            className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
           >
             <option value="all">All Trainers</option>
-            {trainers.map((t) => (
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
+            {trainers
+              .filter((t) => centreFilter === 'all' || trainerCoversCentre(t, centreFilter))
+              .map((t) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
           </select>
 
           <select
             aria-label="Filter by batch"
             value={batchFilter}
             onChange={(e) => setBatchFilter(e.target.value)}
-            className="h-9 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
+            className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
           >
             <option value="all">All Batches</option>
             {batches
@@ -491,19 +615,19 @@ export function TopicTrackerPage() {
             aria-label="Filter by completion status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | CompletionStatus)}
-            className="h-9 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
+            className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
           >
-            <option value="all">All Completion Statuses</option>
-            <option value="Not Started">Not Started</option>
-            <option value="In Progress">In Progress</option>
+            <option value="all">All Statuses</option>
             <option value="Completed">Completed</option>
+            <option value="In Progress">In Progress</option>
+            <option value="Not Started">Not Started</option>
           </select>
 
           <select
             aria-label="Filter by batch status"
             value={batchStatusFilter}
             onChange={(e) => setBatchStatusFilter(e.target.value as 'all' | BatchStatus)}
-            className="h-9 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
+            className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
           >
             <option value="all">All Batch Statuses</option>
             <option value="Active">Active Batches</option>
@@ -516,7 +640,7 @@ export function TopicTrackerPage() {
             aria-label="Completion date from"
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
-            className="h-9 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 tabular-nums"
+            className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
           />
 
           <input
@@ -524,148 +648,237 @@ export function TopicTrackerPage() {
             aria-label="Completion date to"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
-            className="h-9 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 tabular-nums"
+            className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#2563EB]/25 focus:border-[#2563EB]"
           />
         </div>
+
+        {/* Contextual batch strip when deep-linked or filtered to a single batch */}
+        {activeBatchObject && (
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+              <span className="font-semibold text-[#0F172A] dark:text-slate-100">{activeBatchObject.name}</span>
+              <span className="font-mono text-slate-400">({activeBatchObject.batchCode})</span>
+              <span>·</span>
+              <span>{getCentreById(activeBatchObject.trainingCentreId)?.name ?? '—'}</span>
+              <span>·</span>
+              <span>{activeBatchObject.trainerName}</span>
+            </div>
+            <div className="flex items-center gap-3 tabular-nums">
+              <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                {filteredSummary.completed} Completed
+              </span>
+              <span className="text-amber-700 dark:text-amber-400 font-medium">
+                {filteredSummary.inProgress} In Progress
+              </span>
+              <span className="text-slate-500 dark:text-slate-400">
+                {filteredSummary.notStarted} Not Started
+              </span>
+              <span className="font-mono font-semibold text-[#2563EB] dark:text-blue-400">
+                {filteredSummary.percentage}%
+              </span>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Tracker Table */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-          <span className="tabular-nums">
-            Showing <strong className="text-slate-900 dark:text-slate-100">{enrichedRows.length}</strong> record(s)
-          </span>
-          <span>Dates displayed in {userSettings.dateFormat} (IST)</span>
+      <section className="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl shadow-[0_1px_3px_rgba(15,23,42,0.04)] overflow-hidden">
+        <div className="px-5 py-3 border-b border-[#E2E8F0] dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex items-center gap-4 flex-wrap tabular-nums">
+            <span>
+              Showing{' '}
+              <strong className="text-slate-900 dark:text-slate-100">
+                {enrichedRows.length === 0 ? 0 : startIdx + 1}–{Math.min(startIdx + pageSize, enrichedRows.length)}
+              </strong>{' '}
+              of <strong className="text-slate-900 dark:text-slate-100">{enrichedRows.length}</strong> record(s)
+            </span>
+            <span className="hidden sm:inline text-slate-300 dark:text-slate-700">|</span>
+            <span className="hidden sm:inline">
+              <span className="text-emerald-700 dark:text-emerald-400 font-medium">{filteredSummary.completed}</span> completed ·{' '}
+              <span className="text-amber-700 dark:text-amber-400 font-medium">{filteredSummary.inProgress}</span> in progress ·{' '}
+              <span className="text-slate-600 dark:text-slate-300 font-medium">{filteredSummary.notStarted}</span> not started
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <label className="inline-flex items-center gap-1.5">
+              <span>Rows:</span>
+              <select
+                aria-label="Records per page"
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                className="h-7 px-2 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-800 dark:text-slate-200 tabular-nums"
+              >
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+            </label>
+            <span className="hidden md:inline text-slate-400">IST ({userSettings.dateFormat})</span>
+          </div>
         </div>
 
-        {enrichedRows.length > 0 ? (
-          <div className="overflow-x-auto max-h-[640px] overflow-y-auto">
-            <table className="w-full text-left border-collapse">
-              <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                <tr>
-                  <th className="py-3 px-4 w-14 text-right">S.No</th>
-                  <th className="py-3 px-4 min-w-[200px]">Aptitude Topic Name</th>
-                  <th className="py-3 px-4 min-w-[160px]">Batch Name</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Batch ID</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Trainer Name</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Training Centre</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Completion Date</th>
-                  <th className="py-3 px-4 whitespace-nowrap">Status</th>
-                  <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
-                {enrichedRows.map((item, idx) => {
-                  const isEditing = editingId === item.rec.id;
-                  const isLockedForTrainer = !isAdmin && item.batchStatus === 'Archived';
-                  return (
-                    <tr
-                      key={item.rec.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                    >
-                      <td className="py-3 px-4 text-right font-mono text-xs text-slate-500 tabular-nums">
-                        {idx + 1}
-                      </td>
-                      <td className="py-3 px-4 font-medium text-slate-900 dark:text-slate-100">
-                        {item.topicName}
-                      </td>
-                      <td className="py-3 px-4 text-slate-800 dark:text-slate-200">{item.batchName}</td>
-                      <td className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                        {item.batchCode}
-                      </td>
-                      <td className="py-3 px-4 text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                        {item.trainerName}
-                      </td>
-                      <td className="py-3 px-4 text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                        {item.centreName}
-                      </td>
-                      <td className="py-3 px-4 font-mono text-xs tabular-nums whitespace-nowrap">
-                        {isEditing ? (
-                          <input
-                            type="date"
-                            max={todayIST}
-                            disabled={editStatus !== 'Completed'}
-                            value={editDate}
-                            onChange={(e) => setEditDate(e.target.value)}
-                            className="h-8 px-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 disabled:opacity-40"
-                          />
-                        ) : (
-                          formatDisplayDate(item.rec.completionDate, userSettings.dateFormat)
-                        )}
-                      </td>
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {isEditing ? (
-                          <select
-                            value={editStatus}
-                            onChange={(e) => {
-                              const next = e.target.value as CompletionStatus;
-                              setEditStatus(next);
-                              if (next === 'Completed' && !editDate) setEditDate(getTodayIST());
-                              if (next !== 'Completed') setEditDate('');
-                            }}
-                            className="h-8 px-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
-                          >
-                            <option value="Not Started">Not Started</option>
-                            <option value="In Progress">In Progress</option>
-                            <option value="Completed">Completed</option>
-                          </select>
-                        ) : (
-                          <CompletionStatusLabel status={item.rec.status} />
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        {isEditing ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={savingInline}
-                              onClick={() => void saveInlineEdit(item.rec)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium cursor-pointer disabled:opacity-50"
+        {paginatedRows.length > 0 ? (
+          <>
+            <div className="overflow-x-auto max-h-[620px] overflow-y-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800/95 border-b border-[#E2E8F0] dark:border-slate-700 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <tr>
+                    <th className="py-3 px-4 w-14 text-right">S.No</th>
+                    <th className="py-3 px-4 min-w-[210px]">Aptitude Topic</th>
+                    <th className="py-3 px-4 min-w-[165px]">Batch Name</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Batch ID</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Trainer</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Training Centre</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Completion Date</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Status</th>
+                    <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
+                  {paginatedRows.map((item, idx) => {
+                    const isEditing = editingId === item.rec.id;
+                    const isLockedForTrainer = !isAdmin && item.batchStatus === 'Archived';
+                    return (
+                      <tr
+                        key={item.rec.id}
+                        className="odd:bg-white even:bg-slate-50/50 dark:odd:bg-slate-900 dark:even:bg-slate-800/20 hover:bg-blue-50/40 dark:hover:bg-slate-800/50 transition-colors"
+                      >
+                        <td className="py-2.5 px-4 text-right font-mono text-xs text-slate-400 tabular-nums">
+                          {startIdx + idx + 1}
+                        </td>
+                        <td className="py-2.5 px-4 font-medium text-[#0F172A] dark:text-slate-100">
+                          {item.topicName}
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-800 dark:text-slate-200">{item.batchName}</td>
+                        <td className="py-2.5 px-4 font-mono text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                          {item.batchCode}
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                          {item.trainerName}
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                          {item.centreName}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono text-xs tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
+                          {isEditing ? (
+                            <input
+                              type="date"
+                              max={todayIST}
+                              disabled={editStatus !== 'Completed'}
+                              value={editDate}
+                              onChange={(e) => setEditDate(e.target.value)}
+                              className="h-8 px-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100 disabled:opacity-40"
+                            />
+                          ) : (
+                            formatDisplayDate(item.rec.completionDate, userSettings.dateFormat)
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 whitespace-nowrap">
+                          {isEditing ? (
+                            <select
+                              value={editStatus}
+                              onChange={(e) => {
+                                const next = e.target.value as CompletionStatus;
+                                setEditStatus(next);
+                                if (next === 'Completed' && !editDate) setEditDate(getTodayIST());
+                                if (next !== 'Completed') setEditDate('');
+                              }}
+                              className="h-8 px-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-slate-100"
                             >
-                              <Check className="w-3.5 h-3.5" />
-                              Save
-                            </button>
-                            <button
-                              type="button"
-                              disabled={savingInline}
-                              onClick={cancelInlineEdit}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={isLockedForTrainer}
-                              onClick={() => startInlineEdit(item.rec)}
-                              title={isLockedForTrainer ? 'Archived batch locked for trainers' : 'Edit status & date'}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium disabled:opacity-40 cursor-pointer"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                              Edit
-                            </button>
-                            {isAdmin && (
+                              <option value="Not Started">Not Started</option>
+                              <option value="In Progress">In Progress</option>
+                              <option value="Completed">Completed</option>
+                            </select>
+                          ) : (
+                            <CompletionStatusLabel status={item.rec.status} />
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                          {isEditing ? (
+                            <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => setDeleteTarget(item.rec)}
-                                title="Delete record"
-                                className="p-1.5 rounded-md text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+                                disabled={savingInline}
+                                onClick={() => void saveInlineEdit(item.rec)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium cursor-pointer disabled:opacity-50"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Check className="w-3.5 h-3.5" />
+                                Save
                               </button>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                              <button
+                                type="button"
+                                disabled={savingInline}
+                                onClick={cancelInlineEdit}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isLockedForTrainer}
+                                onClick={() => startInlineEdit(item.rec)}
+                                title={isLockedForTrainer ? 'Archived batch locked for trainers' : 'Edit status & date'}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium disabled:opacity-40 cursor-pointer"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                                Edit
+                              </button>
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteTarget(item.rec)}
+                                  title="Delete record"
+                                  className="p-1.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination Footer */}
+            {totalPages > 1 && (
+              <div className="px-5 py-3 border-t border-[#E2E8F0] dark:border-slate-800 flex items-center justify-between gap-4 text-xs text-slate-600 dark:text-slate-400 bg-slate-50/40 dark:bg-slate-900">
+                <span className="tabular-nums">
+                  Page <strong className="text-slate-900 dark:text-slate-100">{safePage}</strong> of{' '}
+                  <strong className="text-slate-900 dark:text-slate-100">{totalPages}</strong>
+                </span>
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                  >
+                    Next
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
         ) : (
           <EmptyState
             icon={<Layers className="w-5 h-5" />}
@@ -673,16 +886,16 @@ export function TopicTrackerPage() {
             description={
               completions.length === 0
                 ? 'Add master aptitude topics and create a batch to automatically generate topic assignments.'
-                : 'Adjust or clear your active filters to view matching topic assignments.'
+                : 'Adjust or reset your active filters to view matching topic assignments.'
             }
             action={
               hasFilters ? (
                 <button
                   type="button"
                   onClick={clearFilters}
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-sm font-medium cursor-pointer"
                 >
-                  Clear Filters
+                  Reset Filters
                 </button>
               ) : undefined
             }
@@ -690,18 +903,18 @@ export function TopicTrackerPage() {
         )}
       </section>
 
-      {/* Add / Update Completion Record Modal */}
+      {/* Update Topic Progress Modal */}
       <Modal
         open={addModalOpen}
-        title="Add / Update Topic Completion Record"
-        subtitle="Select a batch to automatically populate its training centre, assigned trainer, and assigned topics."
+        title="Update Topic Progress"
+        subtitle="Select a batch to automatically load its training centre, assigned trainer, and assigned topics."
         onClose={() => setAddModalOpen(false)}
         footer={
           <>
             <button
               type="button"
               onClick={() => setAddModalOpen(false)}
-              className="px-4 py-2 text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              className="px-4 py-2 text-sm font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
             >
               Cancel
             </button>
@@ -709,9 +922,9 @@ export function TopicTrackerPage() {
               type="submit"
               form="add-completion-form"
               disabled={submittingForm}
-              className="px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 cursor-pointer"
+              className="px-4 py-2 text-sm font-medium rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white disabled:opacity-50 cursor-pointer"
             >
-              {submittingForm ? 'Saving...' : 'Save Record'}
+              {submittingForm ? 'Saving...' : 'Save Progress'}
             </button>
           </>
         }
@@ -731,7 +944,7 @@ export function TopicTrackerPage() {
               required
               value={formBatchId}
               onChange={(e) => handleFormBatchChange(e.target.value)}
-              className="w-full h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
             >
               <option value="">Select a batch</option>
               {batches
@@ -747,7 +960,7 @@ export function TopicTrackerPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
-                Training Centre (Auto-populated)
+                Training Centre
               </label>
               <input
                 type="text"
@@ -758,7 +971,7 @@ export function TopicTrackerPage() {
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
-                Assigned Trainer (Auto-populated)
+                Assigned Trainer
               </label>
               <input
                 type="text"
@@ -778,11 +991,11 @@ export function TopicTrackerPage() {
               value={formTopicId}
               onChange={(e) => handleFormTopicChange(e.target.value)}
               disabled={!formBatchId}
-              className="w-full h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 disabled:opacity-50"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 disabled:opacity-50"
             >
               <option value="">Select an aptitude topic</option>
               {!Array.isArray(topicsForSelectedFormBatch) && topicsForSelectedFormBatch.assigned.length > 0 && (
-                <optgroup label="Assigned Topics (Updates existing record without duplicates)">
+                <optgroup label="Assigned Topics (Updates existing record)">
                   {topicsForSelectedFormBatch.assigned.map((t) => (
                     <option key={t.id} value={t.id}>
                       {t.sequenceNumber}. {t.name}
@@ -810,7 +1023,7 @@ export function TopicTrackerPage() {
               <select
                 value={formStatus}
                 onChange={(e) => handleFormStatusChange(e.target.value as CompletionStatus)}
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
               >
                 <option value="Not Started">Not Started</option>
                 <option value="In Progress">In Progress</option>
@@ -828,7 +1041,7 @@ export function TopicTrackerPage() {
                 disabled={formStatus !== 'Completed'}
                 value={formDate}
                 onChange={(e) => setFormDate(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 tabular-nums disabled:opacity-50"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 tabular-nums disabled:opacity-50"
               />
             </div>
           </div>
@@ -851,7 +1064,7 @@ export function TopicTrackerPage() {
             <button
               type="button"
               onClick={() => setBulkModalOpen(false)}
-              className="px-4 py-2 text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              className="px-4 py-2 text-sm font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
             >
               Cancel
             </button>
@@ -859,7 +1072,7 @@ export function TopicTrackerPage() {
               type="submit"
               form="bulk-update-form"
               disabled={submittingBulk || bulkSelectedTopics.length === 0}
-              className="px-4 py-2 text-sm font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 cursor-pointer"
+              className="px-4 py-2 text-sm font-medium rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white disabled:opacity-50 cursor-pointer"
             >
               {submittingBulk ? 'Updating...' : `Update ${bulkSelectedTopics.length} Topic(s)`}
             </button>
@@ -883,7 +1096,7 @@ export function TopicTrackerPage() {
                 setBulkBatchId(e.target.value);
                 setBulkSelectedTopics([]);
               }}
-              className="w-full h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
             >
               <option value="">Select a batch</option>
               {batches
@@ -909,7 +1122,7 @@ export function TopicTrackerPage() {
                   if (next === 'Completed' && !bulkDate) setBulkDate(getTodayIST());
                   if (next !== 'Completed') setBulkDate('');
                 }}
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100"
               >
                 <option value="Completed">Completed</option>
                 <option value="In Progress">In Progress</option>
@@ -926,7 +1139,7 @@ export function TopicTrackerPage() {
                 disabled={bulkStatus !== 'Completed'}
                 value={bulkDate}
                 onChange={(e) => setBulkDate(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 tabular-nums disabled:opacity-50"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 tabular-nums disabled:opacity-50"
               />
             </div>
           </div>
@@ -945,14 +1158,14 @@ export function TopicTrackerPage() {
                         bulkBatchTopics.filter((x) => x.currentStatus !== 'Completed').map((x) => x.topic.id)
                       )
                     }
-                    className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    className="text-[#2563EB] dark:text-blue-400 hover:underline cursor-pointer"
                   >
                     Select Pending
                   </button>
                   <button
                     type="button"
                     onClick={() => setBulkSelectedTopics(bulkBatchTopics.map((x) => x.topic.id))}
-                    className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                    className="text-[#2563EB] dark:text-blue-400 hover:underline cursor-pointer"
                   >
                     Select All
                   </button>
@@ -978,7 +1191,7 @@ export function TopicTrackerPage() {
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleBulkTopic(topic.id)}
-                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                          className="rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB]"
                         />
                         <span className="font-mono text-xs text-slate-400 tabular-nums">
                           {topic.sequenceNumber}.

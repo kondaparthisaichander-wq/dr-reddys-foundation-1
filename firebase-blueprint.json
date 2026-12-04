@@ -170,6 +170,7 @@
         "emailNotifications": { "type": "boolean" },
         "completionAlerts": { "type": "boolean" },
         "theme": { "type": "string", "enum": ["light", "dark"] },
+        "recordsPerPage": { "type": "integer", "minimum": 10, "maximum": 100 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [

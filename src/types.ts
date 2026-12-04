@@ -46,6 +46,13 @@ export interface UserProfile {
   updatedAt: string;
 }
 
+export interface AdminAccount {
+  uid: string;
+  email: string;
+  grantedByUid: string;
+  createdAt: string;
+}
+
 export interface TrainingCentre {
   id: string;
   centreCode: string;
@@ -127,6 +134,7 @@ export interface UserSettings {
   emailNotifications: boolean;
   completionAlerts: boolean;
   theme: 'light' | 'dark';
+  recordsPerPage?: number;
   updatedAt: string;
 }
 

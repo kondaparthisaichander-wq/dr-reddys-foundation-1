@@ -20,7 +20,7 @@ export function CompletionStatusLabel({ status }: { status: CompletionStatus }) 
   }
   if (status === 'In Progress') {
     return (
-      <span className="inline-flex items-center gap-1.5 text-sm font-medium text-orange-700 dark:text-orange-400 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 text-sm font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap">
         <Clock className="w-4 h-4 shrink-0" />
         <span>In Progress</span>
       </span>
@@ -39,7 +39,7 @@ export function EntityStatusLabel({ status }: { status: 'Active' | 'Inactive' | 
     return <span className="text-sm font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">Active</span>;
   }
   if (status === 'Completed') {
-    return <span className="text-sm font-medium text-blue-700 dark:text-blue-400 whitespace-nowrap">Completed</span>;
+    return <span className="text-sm font-medium text-[#2563EB] dark:text-blue-400 whitespace-nowrap">Completed</span>;
   }
   if (status === 'Archived') {
     return <span className="text-sm font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap">Archived</span>;
